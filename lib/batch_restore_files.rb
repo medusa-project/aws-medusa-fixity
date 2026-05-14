@@ -13,7 +13,7 @@ require_relative 'fixity/s3'
 require_relative 'fixity/s3_control'
 
 class BatchRestoreFiles
-  MAX_BATCH_COUNT = 125000
+  MAX_BATCH_COUNT = 300000
   MAX_BATCH_SIZE = 16 * 1024**2 * MAX_BATCH_COUNT
   Config.load_and_set_settings(Config.setting_files("#{ENV['RUBY_HOME']}/config", ENV['RUBY_ENV']))
   attr_accessor :s3, :s3_control, :dynamodb, :medusa_db
@@ -88,8 +88,8 @@ class BatchRestoreFiles
     send_batch_job(manifest, etag)
   end
 
-  def batch_restore_expired_items
-    manifest = 'manifest-expired-files.csv'
+  def batch_restore_expired_items(manifest)
+    # manifest = 'manifest-expired-files.csv'
     etag = put_manifest(manifest)
     send_batch_job(manifest, etag)
   end
@@ -112,7 +112,7 @@ class BatchRestoreFiles
 
   def evaluate_done(id, max_id)
     done = id >= max_id
-    done_message = 'DONE: fixity id matches maximum file id in medusa'
+    done_message = 'FIXITYDONE: fixity id matches maximum file id in medusa'
     FixityConstants::LOGGER.error(done_message) if done
     done
   end
@@ -258,7 +258,7 @@ class BatchRestoreFiles
   end
 
   def restore_expired_item(batch_item)
-    open('manifest-expired-files.csv', 'a') { |f|
+    open("manifest-expired-files-#{Time.now.strftime('%F')}.csv", 'a') { |f|
       f.puts "#{Settings.aws.s3.backup_bucket},#{batch_item.s3_key}"
     }
     put_batch_item(batch_item)

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'cgi'
+require 'csv'
 
 class FixityUtils
   def self.escape(s3_key)
