@@ -80,7 +80,7 @@ class S3
     item = {
       Settings.aws.dynamodb.s3_key => key,
       Settings.aws.dynamodb.file_id => file_id,
-      Settings.aws.dynamodb.message => e.inspect,
+      Settings.aws.dynamodb.message => e.message,
       Settings.aws.dynamodb.last_updated => Time.now.getutc.iso8601(3)
     }
     dynamodb.put_item(Settings.aws.dynamodb.restoration_errors_table_name, item)

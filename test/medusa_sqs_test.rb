@@ -4,7 +4,7 @@ class TestMedusaSqs < Minitest::Test
   Config.load_and_set_settings(Config.setting_files("#{ENV['RUBY_HOME']}/config", 'test'))
 
   def setup
-    @mock_medusa_sqs_client = Minitest::Mock.new
+    @mock_medusa_sqs_client = mock()
     @medusa_sqs = MedusaSqs.new(@mock_medusa_sqs_client)
   end
 
@@ -24,10 +24,8 @@ class TestMedusaSqs < Minitest::Test
                     Settings.aws.sqs.status => status,
                     Settings.aws.sqs.parameters => parameters,
                     Settings.aws.sqs.passthrough => passthrough }
-    args_verification = [queue_url: Settings.aws.sqs.medusa_queue_url, message_body: message_exp.to_json, message_attributes: {}]
-    @mock_medusa_sqs_client.expect(:send_message, [], args_verification)
+    @mock_medusa_sqs_client.expects(:send_message).with({queue_url: Settings.aws.sqs.medusa_queue_url, message_body: message_exp.to_json, message_attributes: {}})
     @medusa_sqs.send_medusa_message(file_id, checksum, found, status)
-    assert_mock(@mock_medusa_sqs_client)
   end
 
   def test_send_medusa_message_error_message
@@ -44,9 +42,7 @@ class TestMedusaSqs < Minitest::Test
                     Settings.aws.sqs.error_message => error_message,
                     Settings.aws.sqs.parameters => parameters,
                     Settings.aws.sqs.passthrough => passthrough }
-    args_verification = [queue_url: Settings.aws.sqs.medusa_queue_url, message_body: message_exp.to_json, message_attributes: {}]
-    @mock_medusa_sqs_client.expect(:send_message, [], args_verification)
+    @mock_medusa_sqs_client.expects(:send_message).with({queue_url: Settings.aws.sqs.medusa_queue_url, message_body: message_exp.to_json, message_attributes: {}})
     @medusa_sqs.send_medusa_message(file_id, checksum, found, status, error_message)
-    assert_mock(@mock_medusa_sqs_client)
   end
 end

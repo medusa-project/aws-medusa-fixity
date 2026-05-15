@@ -4,7 +4,7 @@ class TestS3Control < Minitest::Test
   Config.load_and_set_settings(Config.setting_files("#{ENV['RUBY_HOME']}/config", 'test'))
 
   def setup
-    @mock_s3_control_client = Minitest::Mock.new
+    @mock_s3_control_client = mock()
     @s3_control = S3Control.new(@mock_s3_control_client)
   end
 
@@ -15,10 +15,8 @@ class TestS3Control < Minitest::Test
   def test_describe_job
     account_id = Settings.aws.account_id
     job_id = 'job-1234567890'
-    args_verification = [account_id: account_id, job_id: job_id]
-    @mock_s3_control_client.expect(:describe_job, [], args_verification)
+    @mock_s3_control_client.expects(:describe_job).with({account_id: account_id, job_id: job_id})
     @s3_control.describe_job(job_id)
-    assert_mock(@mock_s3_control_client)
   end
 
   def test_create_job
@@ -39,9 +37,7 @@ class TestS3Control < Minitest::Test
       priority: 10,
       role_arn: Settings.aws.s3.batch_arn # required
     }
-    args_verification = [args]
-    @mock_s3_control_client.expect(:create_job, [], args_verification)
+    @mock_s3_control_client.expects(:create_job).with(args)
     @s3_control.create_job(manifest, token, etag)
-    assert_mock(@mock_s3_control_client)
   end
 end

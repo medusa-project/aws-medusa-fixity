@@ -4,10 +4,10 @@ class TestBatchRestoreFiles < Minitest::Test
   Config.load_and_set_settings(Config.setting_files("#{ENV['RUBY_HOME']}/config", 'test'))
 
   def setup
-    @mock_s3 = Minitest::Mock.new
-    @mock_dynamodb = Minitest::Mock.new
-    @mock_s3_control = Minitest::Mock.new
-    @mock_db = Minitest::Mock.new
+    @mock_s3 = mock()
+    @mock_dynamodb = mock()
+    @mock_s3_control = mock()
+    @mock_db = mock()
     @batch_restore_files = BatchRestoreFiles.new(@mock_s3, @mock_dynamodb, @mock_s3_control, @mock_db)
   end
 
@@ -24,25 +24,24 @@ class TestBatchRestoreFiles < Minitest::Test
     id = '1'
     expr_attr_vals = { ':file_type' => Settings.aws.dynamodb.current_id }
     key_cond_expr = "#{Settings.aws.dynamodb.id_type} = :file_type"
-    args_verification = [medusa_db_id_table, 1, expr_attr_vals, key_cond_expr]
-    mock_query_resp = Minitest::Mock.new
+    mock_query_resp = mock()
     items = [{ Settings.aws.dynamodb.file_id => id }]
-    mock_query_resp.expect(:nil?, false)
+    mock_query_resp.expects(:nil?).returns(false)
     # return items when checking items empty?
-    mock_query_resp.expect(:items, items)
-    mock_query_resp.expect(:items, items)
-    @mock_dynamodb.expect(:query, mock_query_resp, args_verification)
+    mock_query_resp.expects(:items).returns(items)
+    mock_query_resp.expects(:items).returns(items)
+    @mock_dynamodb.expects(:query).with(medusa_db_id_table, 1, expr_attr_vals, key_cond_expr).returns(mock_query_resp)
 
     # get max id
     id_iterator = '2'
     sql = 'SELECT MAX(id) FROM cfs_files'
-    @mock_db.expect(:exec, [{ 'max' => id_iterator }], [sql])
+    @mock_db.expects(:exec).with(sql).returns([{ 'max' => id_iterator }])
 
     # get files in batches
     sql = 'SELECT * FROM cfs_files WHERE id>$1 AND  id<=$2'
     files_ret = [{ 'id' => '1', 'name' => 'test', 'size' => 123_456, 'md5_sum' => '12345678901234567890123456789012', 'cfs_directory_id' => '3' },
                  { 'id' => '2', 'name' => 'test1', 'size' => 234_567, 'md5_sum' => '23456789012345678901234567890123', 'cfs_directory_id' => '6' }]
-    @mock_db.expect(:exec_params, files_ret, [sql, [{ value: id.to_s }, { value: id_iterator.to_s }]])
+    @mock_db.expects(:exec_params).with(sql, [{ value: id.to_s }, { value: id_iterator.to_s }]).returns( files_ret, )
 
     # get path hash
     sql = 'SELECT * FROM cfs_directories WHERE id=$1'
@@ -52,12 +51,12 @@ class TestBatchRestoreFiles < Minitest::Test
     row4 = [{ 'path' => '3', 'parent_id' => '2', 'parent_type' => 'CfsDirectory' }]
     row5 = [{ 'path' => '2', 'parent_id' => '1', 'parent_type' => 'CfsDirectory' }]
     row6 = [{ 'path' => '1', 'parent_id' => nil, 'parent_type' => nil }]
-    @mock_db.expect(:exec_params, row4, [sql, [{ value: '3' }]])
-    @mock_db.expect(:exec_params, row5, [sql, [{ value: '2' }]])
-    @mock_db.expect(:exec_params, row6, [sql, [{ value: '1' }]])
-    @mock_db.expect(:exec_params, row1, [sql, [{ value: '6' }]])
-    @mock_db.expect(:exec_params, row2, [sql, [{ value: '5' }]])
-    @mock_db.expect(:exec_params, row3, [sql, [{ value: '4' }]])
+    @mock_db.expects(:exec_params).with(sql, [{ value: '3' }]).returns(row4)
+    @mock_db.expects(:exec_params).with(sql, [{ value: '2' }]).returns(row5)
+    @mock_db.expects(:exec_params).with(sql, [{ value: '1' }]).returns(row6)
+    @mock_db.expects(:exec_params).with(sql, [{ value: '6' }]).returns(row1)
+    @mock_db.expects(:exec_params).with(sql, [{ value: '5' }]).returns(row2)
+    @mock_db.expects(:exec_params).with(sql, [{ value: '4' }]).returns(row3)
 
     # generate manifest
 
@@ -79,23 +78,22 @@ class TestBatchRestoreFiles < Minitest::Test
     test_batch = [test_batch_item1, test_batch_item2]
 
     put_request = [{ put_request: { item: test_batch_item1 } }, { put_request: { item: test_batch_item2 } }]
-    @mock_dynamodb.expect(:get_put_requests, put_request, [test_batch])
+    @mock_dynamodb.expects(:get_put_requests).with(test_batch).returns(put_request)
 
     # batch write item
-    @mock_dynamodb.expect(:batch_write_items, [], [Settings.aws.dynamodb.fixity_table_name, put_request])
+    @mock_dynamodb.expects(:batch_write_items).with(Settings.aws.dynamodb.fixity_table_name, put_request)
 
     # put medusa id
     item = {
       Settings.aws.dynamodb.id_type => Settings.aws.dynamodb.current_id,
       Settings.aws.dynamodb.file_id => '2'.to_s
     }
-    args_verification = [medusa_db_id_table, item]
-    @mock_dynamodb.expect(:put_item, [], args_verification)
+    @mock_dynamodb.expects(:put_item).with(medusa_db_id_table, item)
 
     # put manifest
-    mock_s3_resp = Minitest::Mock.new
-    mock_s3_resp.expect(:etag, etag)
-    @mock_s3.expect(:put_object, mock_s3_resp, [File, Settings.aws.s3.fixity_bucket, "fixity/#{manifest}"])
+    mock_s3_resp = mock()
+    mock_s3_resp.expects(:etag).returns(etag)
+    @mock_s3.expects(:put_object).with(instance_of(File), Settings.aws.s3.fixity_bucket, "fixity/#{manifest}").returns( mock_s3_resp )
 
     # send batch job
     # get request token
@@ -103,35 +101,27 @@ class TestBatchRestoreFiles < Minitest::Test
     expr_attr_values = { ':request_token' => Settings.aws.dynamodb.current_request_token }
     key_cond_expr = "#{Settings.aws.dynamodb.id_type} = :request_token"
     request_toke_exp = 123
-    query_resp = Minitest::Mock.new
-    query_resp.expect(:items, [{ Settings.aws.dynamodb.file_id => request_toke_exp.to_s }])
-    query_resp.expect(:nil?, false)
-    query_resp.expect(:items, [{ Settings.aws.dynamodb.file_id => request_toke_exp.to_s }])
-    args_validation = [medusa_db_id_table, limit, expr_attr_values, key_cond_expr]
-    @mock_dynamodb.expect(:query, query_resp, args_validation)
+    query_resp = mock()
+    query_resp.expects(:items).returns( [{ Settings.aws.dynamodb.file_id => request_toke_exp.to_s }] )
+    query_resp.expects(:nil?).returns( false)
+    query_resp.expects(:items).returns( [{ Settings.aws.dynamodb.file_id => request_toke_exp.to_s }])
+    @mock_dynamodb.expects(:query).with(medusa_db_id_table, limit, expr_attr_values, key_cond_expr).returns(query_resp)
 
     job_id = 'job-123456789'
-    mock_resp = Minitest::Mock.new
-    mock_resp.expect(:job_id, job_id)
-    @mock_s3_control.expect(:create_job, mock_resp, [manifest, request_toke_exp + 1, etag])
+    mock_resp = mock()
+    mock_resp.expects(:job_id).returns( job_id)
+    @mock_s3_control.expects(:create_job).with(manifest, request_toke_exp + 1, etag).returns( mock_resp )
 
     # put job id
-    args_verification = [Settings.aws.dynamodb.batch_job_ids_table_name, { Settings.aws.dynamodb.job_id => job_id }]
-    @mock_dynamodb.expect(:put_item, [], args_verification)
+    @mock_dynamodb.expects(:put_item).with(Settings.aws.dynamodb.batch_job_ids_table_name, { Settings.aws.dynamodb.job_id => job_id })
 
     # put request token
-    args_verification = [medusa_db_id_table, { Settings.aws.dynamodb.id_type => Settings.aws.dynamodb.current_request_token,
-                                               Settings.aws.dynamodb.file_id => (request_toke_exp + 1).to_s }]
-    @mock_dynamodb.expect(:put_item, [], args_verification)
+    @mock_dynamodb.expects(:put_item).with(medusa_db_id_table, { Settings.aws.dynamodb.id_type => Settings.aws.dynamodb.current_request_token,
+                                                                 Settings.aws.dynamodb.file_id => (request_toke_exp + 1).to_s })
 
     # run test
-    Time.stub(:now, Time.new(2)) do
-      @batch_restore_files.batch_restore
-      assert_mock(@mock_dynamodb)
-      assert_mock(@mock_db)
-      assert_mock(@mock_s3)
-      assert_mock(@mock_s3_control)
-    end
+    Time.stubs(:now).returns(Time.new(2))
+    @batch_restore_files.batch_restore
 
     File.delete(manifest)
   end
@@ -143,51 +133,45 @@ class TestBatchRestoreFiles < Minitest::Test
     id = '1'
     expr_attr_vals = { ':file_type' => Settings.aws.dynamodb.current_id }
     key_cond_expr = "#{Settings.aws.dynamodb.id_type} = :file_type"
-    args_verification = [medusa_db_id_table, 1, expr_attr_vals, key_cond_expr]
-    mock_query_resp = Minitest::Mock.new
+    mock_query_resp = mock()
     items = [{ Settings.aws.dynamodb.file_id => id }]
-    mock_query_resp.expect(:nil?, false)
+    mock_query_resp.expects(:nil?).returns(false)
     # return items when checking items empty?
-    mock_query_resp.expect(:items, items)
-    mock_query_resp.expect(:items, items)
-    @mock_dynamodb.expect(:query, mock_query_resp, args_verification)
+    mock_query_resp.expects(:items).returns(items)
+    mock_query_resp.expects(:items).returns(items)
+    @mock_dynamodb.expects(:query).with(medusa_db_id_table, 1, expr_attr_vals, key_cond_expr).returns(mock_query_resp)
 
     # get max id
     id_iterator = '2'
     sql = 'SELECT MAX(id) FROM cfs_files'
-    @mock_db.expect(:exec, [{ 'max' => id_iterator }], [sql])
+    @mock_db.expects(:exec).with(sql).returns( [{ 'max' => id_iterator }] )
 
     # get files in batches
     sql = 'SELECT * FROM cfs_files WHERE id>$1 AND  id<=$2'
     files_ret = []
-    @mock_db.expect(:exec_params, files_ret, [sql, [{ value: id.to_s }, { value: id_iterator.to_s }]])
+    @mock_db.expects(:exec_params).with(sql, [{ value: id.to_s }, { value: id_iterator.to_s }]).returns( files_ret )
 
     # get path hash
 
     # generate manifest
 
     # get_put_requests
-    @mock_dynamodb.expect(:get_put_requests, [], [[]])
+    @mock_dynamodb.expects(:get_put_requests).with([]).returns([])
 
     # batch write item
-    @mock_dynamodb.expect(:batch_write_items, [], [Settings.aws.dynamodb.fixity_table_name, []])
+    @mock_dynamodb.expects(:batch_write_items).with(Settings.aws.dynamodb.fixity_table_name, [])
 
     # put medusa id
     item = {
       Settings.aws.dynamodb.id_type => Settings.aws.dynamodb.current_id,
       Settings.aws.dynamodb.file_id => '2'.to_s
     }
-    args_verification = [medusa_db_id_table, item]
-    @mock_dynamodb.expect(:put_item, [], args_verification)
+    @mock_dynamodb.expects(:put_item).with(medusa_db_id_table, item)
 
     # run test
-    Time.stub(:now, Time.new(2)) do
-      @batch_restore_files.batch_restore
-      assert_mock(@mock_dynamodb)
-      assert_mock(@mock_db)
-      assert_mock(@mock_s3)
-      assert_mock(@mock_s3_control)
-    end
+    Time.stubs(:now).returns(Time.new(2))
+
+    @batch_restore_files.batch_restore
   end
 
   def test_batch_restore_done
@@ -197,23 +181,20 @@ class TestBatchRestoreFiles < Minitest::Test
     id = '123456789'
     expr_attr_vals = { ':file_type' => Settings.aws.dynamodb.current_id }
     key_cond_expr = "#{Settings.aws.dynamodb.id_type} = :file_type"
-    args_verification = [medusa_db_id_table, 1, expr_attr_vals, key_cond_expr]
-    mock_query_resp = Minitest::Mock.new
+    mock_query_resp = mock()
     items = [{ Settings.aws.dynamodb.file_id => id }]
-    mock_query_resp.expect(:nil?, false)
+    mock_query_resp.expects(:nil?).returns(false)
     # return items when checking items empty?
-    mock_query_resp.expect(:items, items)
-    mock_query_resp.expect(:items, items)
-    @mock_dynamodb.expect(:query, mock_query_resp, args_verification)
+    mock_query_resp.expects(:items).returns(items)
+    mock_query_resp.expects(:items).returns(items)
+    @mock_dynamodb.expects(:query).with(medusa_db_id_table, 1, expr_attr_vals, key_cond_expr).returns(mock_query_resp)
 
     # get max id
     id_iterator = '123456789'
     sql = 'SELECT MAX(id) FROM cfs_files'
-    @mock_db.expect(:exec, [{ 'max' => id_iterator }], [sql])
+    @mock_db.expects(:exec).with(sql).returns([{ 'max' => id_iterator }])
 
     @batch_restore_files.batch_restore
-    assert_mock(@mock_dynamodb)
-    assert_mock(@mock_db)
   end
 
   def test_get_batch_restore_from_list
@@ -222,12 +203,12 @@ class TestBatchRestoreFiles < Minitest::Test
     id1 = 1
     sql = 'SELECT * FROM cfs_files WHERE id=$1'
     files_ret = [{ 'id' => id1.to_s, 'name' => 'test', 'size' => 123_456, 'md5_sum' => '12345678901234567890123456789012', 'cfs_directory_id' => '3' }]
-    @mock_db.expect(:exec_params, files_ret, [sql, [value: id1.to_s]])
+    @mock_db.expects(:exec_params).with(sql, [value: id1.to_s]).returns( files_ret )
 
     id2 = 2
     sql = 'SELECT * FROM cfs_files WHERE id=$1'
     files_ret = [{ 'id' => id2.to_s, 'name' => 'test1', 'size' => 234_567, 'md5_sum' => '23456789012345678901234567890123', 'cfs_directory_id' => '6' }]
-    @mock_db.expect(:exec_params, files_ret, [sql, [value: id2.to_s]])
+    @mock_db.expects(:exec_params).with(sql, [value: id2.to_s]).returns( files_ret )
 
     # get path hash
     sql = 'SELECT * FROM cfs_directories WHERE id=$1'
@@ -237,12 +218,12 @@ class TestBatchRestoreFiles < Minitest::Test
     row4 = [{ 'path' => '3', 'parent_id' => '2', 'parent_type' => 'CfsDirectory' }]
     row5 = [{ 'path' => '2', 'parent_id' => '1', 'parent_type' => 'CfsDirectory' }]
     row6 = [{ 'path' => '1', 'parent_id' => nil, 'parent_type' => nil }]
-    @mock_db.expect(:exec_params, row4, [sql, [{ value: '3' }]])
-    @mock_db.expect(:exec_params, row5, [sql, [{ value: '2' }]])
-    @mock_db.expect(:exec_params, row6, [sql, [{ value: '1' }]])
-    @mock_db.expect(:exec_params, row1, [sql, [{ value: '6' }]])
-    @mock_db.expect(:exec_params, row2, [sql, [{ value: '5' }]])
-    @mock_db.expect(:exec_params, row3, [sql, [{ value: '4' }]])
+    @mock_db.expects(:exec_params).with(sql, [{ value: '3' }]).returns( row4 )
+    @mock_db.expects(:exec_params).with(sql, [{ value: '2' }]).returns( row5 )
+    @mock_db.expects(:exec_params).with(sql, [{ value: '1' }]).returns( row6 )
+    @mock_db.expects(:exec_params).with(sql, [{ value: '6' }]).returns( row1 )
+    @mock_db.expects(:exec_params).with(sql, [{ value: '5' }]).returns( row2 )
+    @mock_db.expects(:exec_params).with(sql, [{ value: '4' }]).returns( row3 )
 
     # generate manifest
     # get put requests
@@ -263,17 +244,17 @@ class TestBatchRestoreFiles < Minitest::Test
     test_batch = [test_batch_item1, test_batch_item2]
 
     put_request = [{ put_request: { item: test_batch_item1 } }, { put_request: { item: test_batch_item2 } }]
-    @mock_dynamodb.expect(:get_put_requests, put_request, [test_batch])
+    @mock_dynamodb.expects(:get_put_requests).with(test_batch).returns( put_request )
 
     # batch write item
-    @mock_dynamodb.expect(:batch_write_items, [], [Settings.aws.dynamodb.fixity_table_name, put_request])
+    @mock_dynamodb.expects(:batch_write_items).with(Settings.aws.dynamodb.fixity_table_name, put_request)
 
     # put manifest
     manifest = 'manifest-0002-01-01-00:00.csv'
     etag = '98765432109876543210987654321021'
-    mock_s3_resp = Minitest::Mock.new
-    mock_s3_resp.expect(:etag, etag)
-    @mock_s3.expect(:put_object, mock_s3_resp, [File, Settings.aws.s3.fixity_bucket, "fixity/#{manifest}"])
+    mock_s3_resp = mock()
+    mock_s3_resp.expects(:etag).returns(etag)
+    @mock_s3.expects(:put_object).with( instance_of(File), Settings.aws.s3.fixity_bucket, "fixity/#{manifest}" ).returns(mock_s3_resp)
 
     # send job
     medusa_db_id_table = Settings.aws.dynamodb.medusa_db_id_table_name
@@ -281,56 +262,46 @@ class TestBatchRestoreFiles < Minitest::Test
     expr_attr_values = { ':request_token' => Settings.aws.dynamodb.current_request_token }
     key_cond_expr = "#{Settings.aws.dynamodb.id_type} = :request_token"
     request_toke_exp = 123
-    query_resp = Minitest::Mock.new
-    query_resp.expect(:items, [{ Settings.aws.dynamodb.file_id => request_toke_exp.to_s }])
-    query_resp.expect(:nil?, false)
-    query_resp.expect(:items, [{ Settings.aws.dynamodb.file_id => request_toke_exp.to_s }])
-    args_validation = [medusa_db_id_table, limit, expr_attr_values, key_cond_expr]
-    @mock_dynamodb.expect(:query, query_resp, args_validation)
+    query_resp = mock()
+    query_resp.expects(:items).returns([{ Settings.aws.dynamodb.file_id => request_toke_exp.to_s }])
+    query_resp.expects(:nil?).returns(false)
+    query_resp.expects(:items).returns([{ Settings.aws.dynamodb.file_id => request_toke_exp.to_s }])
+    @mock_dynamodb.expects(:query).with(medusa_db_id_table, limit, expr_attr_values, key_cond_expr).returns(query_resp)
 
     job_id = 'job-123456789'
-    mock_resp = Minitest::Mock.new
-    mock_resp.expect(:job_id, job_id)
-    @mock_s3_control.expect(:create_job, mock_resp, [manifest, request_toke_exp + 1, etag])
+    mock_resp = mock()
+    mock_resp.expects(:job_id).returns(job_id)
+    @mock_s3_control.expects(:create_job).with(manifest, request_toke_exp + 1, etag).returns(mock_resp)
 
     # put job id
-    args_verification = [Settings.aws.dynamodb.batch_job_ids_table_name, { Settings.aws.dynamodb.job_id => job_id }]
-    @mock_dynamodb.expect(:put_item, [], args_verification)
+    @mock_dynamodb.expects(:put_item).with(Settings.aws.dynamodb.batch_job_ids_table_name, { Settings.aws.dynamodb.job_id => job_id })
 
     # put request token
-    args_verification = [medusa_db_id_table, { Settings.aws.dynamodb.id_type => Settings.aws.dynamodb.current_request_token,
-                                               Settings.aws.dynamodb.file_id => (request_toke_exp + 1).to_s }]
-    @mock_dynamodb.expect(:put_item, [], args_verification)
-    Time.stub(:now, Time.new(2)) do
-      @batch_restore_files.batch_restore_from_list([1, 2])
-      assert_mock(@mock_dynamodb)
-      assert_mock(@mock_db)
-      assert_mock(@mock_s3)
-      assert_mock(@mock_s3_control)
-    end
+    @mock_dynamodb.expects(:put_item).with(medusa_db_id_table, { Settings.aws.dynamodb.id_type => Settings.aws.dynamodb.current_request_token,
+                                                                 Settings.aws.dynamodb.file_id => (request_toke_exp + 1).to_s })
+
+    Time.stubs(:now).returns(Time.new(2))
+    @batch_restore_files.batch_restore_from_list([1, 2])
   end
 
   def test_get_medusa_id
     expr_attr_vals = { ':file_type' => Settings.aws.dynamodb.current_id }
     key_cond_expr = "#{Settings.aws.dynamodb.id_type} = :file_type"
-    args_verification = [Settings.aws.dynamodb.medusa_db_id_table_name, 1, expr_attr_vals, key_cond_expr]
-    mock_query_resp = Minitest::Mock.new
+    mock_query_resp = mock()
     items = [{ Settings.aws.dynamodb.file_id => '12345689' }]
-    mock_query_resp.expect(:nil?, false)
+    mock_query_resp.expects(:nil?).returns(false)
     # return items when checking items empty?
-    mock_query_resp.expect(:items, items)
-    mock_query_resp.expect(:items, items)
-    @mock_dynamodb.expect(:query, mock_query_resp, args_verification)
+    mock_query_resp.expects(:items).returns(items)
+    mock_query_resp.expects(:items).returns(items)
+    @mock_dynamodb.expects(:query).with(Settings.aws.dynamodb.medusa_db_id_table_name, 1, expr_attr_vals, key_cond_expr).returns(mock_query_resp)
     medusa_id = @batch_restore_files.get_medusa_id
-    assert_mock(@mock_dynamodb)
     assert_equal(12_345_689, medusa_id)
   end
 
   def test_get_max_id
     sql = 'SELECT MAX(id) FROM cfs_files'
-    @mock_db.expect(:exec, [{ 'max' => '123456789123' }], [sql])
+    @mock_db.expects(:exec).with(sql).returns([{ 'max' => '123456789123' }])
     max_id = @batch_restore_files.get_max_id
-    assert_mock(@mock_db)
     assert_equal(123_456_789_123, max_id)
   end
 
@@ -420,9 +391,8 @@ class TestBatchRestoreFiles < Minitest::Test
     id = 123
     sql = 'SELECT * FROM cfs_files WHERE id=$1'
     file_exp = { 'id' => '123', 'name' => 'test', 'size' => 123_456, 'md5_sum' => '12345678901234567890123456789012', 'cfs_directory_id' => 1 }
-    @mock_db.expect(:exec_params, [file_exp], [sql, [{ value: id.to_s }]])
+    @mock_db.expects(:exec_params).with(sql, [{ value: id.to_s }]).returns([file_exp])
     file_act = @batch_restore_files.get_file(id)
-    assert_mock(@mock_db)
     assert_equal(file_exp, file_act)
   end
 
@@ -433,7 +403,7 @@ class TestBatchRestoreFiles < Minitest::Test
     files_ret = [{ 'id' => '1', 'name' => 'test', 'size' => 123_456, 'md5_sum' => '12345678901234567890123456789012', 'cfs_directory_id' => 1 },
                  { 'id' => '2', 'name' => 'test1', 'size' => 234_567, 'md5_sum' => '23456789012345678901234567890123', 'cfs_directory_id' => 1 },
                  { 'id' => '3', 'name' => 'test2', 'size' => 345_678, 'md5_sum' => '34567890123456789012345678901234', 'cfs_directory_id' => 2 }]
-    @mock_db.expect(:exec_params, files_ret, [sql, [{ value: id.to_s }, { value: id_iterator.to_s }]])
+    @mock_db.expects(:exec_params).with(sql, [{ value: id.to_s }, { value: id_iterator.to_s }]).returns(files_ret)
     file_dirs_act, medusa_files_act, size_act = @batch_restore_files.get_files_in_batches(id, id_iterator)
 
     m_file1 = MedusaFile.new('test', '1', 1, '12345678901234567890123456789012')
@@ -443,7 +413,6 @@ class TestBatchRestoreFiles < Minitest::Test
     file_dirs_exp = [1, 2]
     size_exp = 123_456 + 234_567 + 345_678
 
-    assert_mock(@mock_db)
     assert_equal(file_dirs_exp, file_dirs_act)
     assert_equal(medusa_files_exp, medusa_files_act)
     assert_equal(size_exp, size_act)
@@ -456,12 +425,11 @@ class TestBatchRestoreFiles < Minitest::Test
     sql = 'SELECT * FROM cfs_directories WHERE id=$1'
     path = 'test.tst'
     path_exp = "1/2/3/#{path}"
-    @mock_db.expect(:exec_params, row1, [sql, [{ value: 3 }]])
-    @mock_db.expect(:exec_params, row2, [sql, [{ value: 2 }]])
-    @mock_db.expect(:exec_params, row3, [sql, [{ value: 1 }]])
+    @mock_db.expects(:exec_params).with(sql, [{ value: 3 }]).returns(row1)
+    @mock_db.expects(:exec_params).with(sql, [{ value: 2 }]).returns(row2)
+    @mock_db.expects(:exec_params).with(sql, [{ value: 1 }]).returns(row3)
     path_act = @batch_restore_files.get_path(3, path)
     assert_equal(path_exp, path_act)
-    assert_mock(@mock_db)
   end
 
   def test_get_path_escape_special_characters
@@ -471,12 +439,11 @@ class TestBatchRestoreFiles < Minitest::Test
     sql = 'SELECT * FROM cfs_directories WHERE id=$1'
     path = '&test.tst'
     path_exp = '1/2/3/%26test.tst'
-    @mock_db.expect(:exec_params, row1, [sql, [{ value: 3 }]])
-    @mock_db.expect(:exec_params, row2, [sql, [{ value: 2 }]])
-    @mock_db.expect(:exec_params, row3, [sql, [{ value: 1 }]])
+    @mock_db.expects(:exec_params).with(sql, [{ value: 3 }]).returns(row1)
+    @mock_db.expects(:exec_params).with(sql, [{ value: 2 }]).returns(row2)
+    @mock_db.expects(:exec_params).with(sql, [{ value: 1 }]).returns(row3)
     path_act = @batch_restore_files.get_path(3, path)
     assert_equal(path_exp, path_act)
-    assert_mock(@mock_db)
   end
 
   def test_get_path_not_cfs_dir
@@ -486,12 +453,11 @@ class TestBatchRestoreFiles < Minitest::Test
     sql = 'SELECT * FROM cfs_directories WHERE id=$1'
     path = 'test.tst'
     path_exp = "4/5/6/#{path}"
-    @mock_db.expect(:exec_params, row1, [sql, [{ value: 6 }]])
-    @mock_db.expect(:exec_params, row2, [sql, [{ value: 5 }]])
-    @mock_db.expect(:exec_params, row3, [sql, [{ value: 4 }]])
+    @mock_db.expects(:exec_params).with(sql, [{ value: 6 }]).returns(row1)
+    @mock_db.expects(:exec_params).with(sql, [{ value: 5 }]).returns(row2)
+    @mock_db.expects(:exec_params).with(sql, [{ value: 4 }]).returns(row3)
     path_act = @batch_restore_files.get_path(6, path)
     assert_equal(path_exp, path_act)
-    assert_mock(@mock_db)
   end
 
   def test_get_path_hash
@@ -504,15 +470,14 @@ class TestBatchRestoreFiles < Minitest::Test
     row4 = [{ 'path' => '3', 'parent_id' => 2, 'parent_type' => 'CfsDirectory' }]
     row5 = [{ 'path' => '2', 'parent_id' => 1, 'parent_type' => 'CfsDirectory' }]
     row6 = [{ 'path' => '1', 'parent_id' => nil, 'parent_type' => nil }]
-    @mock_db.expect(:exec_params, row1, [sql, [{ value: 6 }]])
-    @mock_db.expect(:exec_params, row2, [sql, [{ value: 5 }]])
-    @mock_db.expect(:exec_params, row3, [sql, [{ value: 4 }]])
-    @mock_db.expect(:exec_params, row4, [sql, [{ value: 3 }]])
-    @mock_db.expect(:exec_params, row5, [sql, [{ value: 2 }]])
-    @mock_db.expect(:exec_params, row6, [sql, [{ value: 1 }]])
+    @mock_db.expects(:exec_params).with(sql, [{ value: 6 }]).returns(row1)
+    @mock_db.expects(:exec_params).with(sql, [{ value: 5 }]).returns(row2)
+    @mock_db.expects(:exec_params).with(sql, [{ value: 4 }]).returns(row3)
+    @mock_db.expects(:exec_params).with(sql, [{ value: 3 }]).returns(row4)
+    @mock_db.expects(:exec_params).with(sql, [{ value: 2 }]).returns(row5)
+    @mock_db.expects(:exec_params).with(sql, [{ value: 1 }]).returns(row6)
     dir_act = @batch_restore_files.get_path_hash(file_directories)
     assert_equal(dir_exp, dir_act)
-    assert_mock(@mock_db)
   end
 
   def test_generate_manifest
@@ -562,16 +527,16 @@ class TestBatchRestoreFiles < Minitest::Test
     }
     batch_exp = [batch_hash1, batch_hash2, batch_hash3]
     keys = [key1, key2, key3]
-    Time.stub(:now, Time.new(1)) do
-      batch_act = @batch_restore_files.generate_manifest(manifest, medusa_files, directories)
-      manifest_table = CSV.new(File.read(manifest))
-      manifest_table.each do |row|
-        bucket, key = row
-        assert_equal(bucket, Settings.aws.s3.backup_bucket)
-        assert_equal(true, keys.include?(key))
-      end
-      assert_equal(batch_exp, batch_act)
+    Time.stubs(:now).returns(Time.new(1))
+
+    batch_act = @batch_restore_files.generate_manifest(manifest, medusa_files, directories)
+    manifest_table = CSV.new(File.read(manifest))
+    manifest_table.each do |row|
+      bucket, key = row
+      assert_equal(bucket, Settings.aws.s3.backup_bucket)
+      assert_equal(true, keys.include?(key))
     end
+    assert_equal(batch_exp, batch_act)
 
     File.delete(manifest) if File.exist?(manifest)
   end
@@ -626,16 +591,16 @@ class TestBatchRestoreFiles < Minitest::Test
     }
     batch_exp = [batch_hash1, batch_hash2, batch_hash3]
     keys = [key1, key2, key3]
-    Time.stub(:now, Time.new(1)) do
-      batch_act = @batch_restore_files.generate_manifest(manifest, medusa_files, directories)
-      manifest_table = CSV.new(File.read(manifest))
-      manifest_table.each do |row|
-        bucket, key = row
-        assert_equal(bucket, Settings.aws.s3.backup_bucket)
-        assert_equal(true, keys.include?(key))
-      end
-      assert_equal(batch_exp, batch_act)
+    Time.stubs(:now).returns(Time.new(1))
+
+    batch_act = @batch_restore_files.generate_manifest(manifest, medusa_files, directories)
+    manifest_table = CSV.new(File.read(manifest))
+    manifest_table.each do |row|
+      bucket, key = row
+      assert_equal(bucket, Settings.aws.s3.backup_bucket)
+      assert_equal(true, keys.include?(key))
     end
+    assert_equal(batch_exp, batch_act)
 
     File.delete(manifest) if File.exist?(manifest)
   end
@@ -646,10 +611,8 @@ class TestBatchRestoreFiles < Minitest::Test
       Settings.aws.dynamodb.id_type => Settings.aws.dynamodb.current_id,
       Settings.aws.dynamodb.file_id => id.to_s
     }
-    args_verification = [Settings.aws.dynamodb.medusa_db_id_table_name, test_item]
-    @mock_dynamodb.expect(:put_item, [], args_verification)
+    @mock_dynamodb.expects(:put_item).with(Settings.aws.dynamodb.medusa_db_id_table_name, test_item)
     @batch_restore_files.put_medusa_id(id)
-    assert_mock(@mock_dynamodb)
   end
 
   def test_put_batch_item
@@ -664,27 +627,23 @@ class TestBatchRestoreFiles < Minitest::Test
       Settings.aws.dynamodb.restoration_status => Settings.aws.dynamodb.requested,
       Settings.aws.dynamodb.last_updated => Time.new(1).getutc.iso8601(3)
     }
-    args_verification = [Settings.aws.dynamodb.fixity_table_name, test_item]
-    @mock_dynamodb.expect(:put_item, [], args_verification)
-    Time.stub(:now, Time.new(1)) do
-      @batch_restore_files.put_batch_item(batch_item)
-      assert_mock(@mock_dynamodb)
-    end
+    @mock_dynamodb.expects(:put_item).with(Settings.aws.dynamodb.fixity_table_name, test_item)
+    Time.stubs(:now).returns(Time.new(1))
+
+    @batch_restore_files.put_batch_item(batch_item)
   end
 
   def test_put_manifest
-    mock_file = Minitest::Mock.new
+    mock_file = mock()
     manifest = 'test-manifest.csv'
     key = "fixity/#{manifest}"
     s3_resp = Object.new
     def s3_resp.etag = '98765432109876543210987654321021'
-    args_verification = [Minitest::Mock, Settings.aws.s3.fixity_bucket, key]
-    @mock_s3.expect(:put_object, s3_resp, args_verification)
-    File.stub(:new, mock_file) do
-      etag_act = @batch_restore_files.put_manifest(manifest)
-      assert_mock(@mock_s3)
-      assert_equal('98765432109876543210987654321021', etag_act)
-    end
+    @mock_s3.expects(:put_object).with(mock_file, Settings.aws.s3.fixity_bucket, key).returns(s3_resp)
+    File.stubs(:new).returns(mock_file)
+
+    etag_act = @batch_restore_files.put_manifest(manifest)
+    assert_equal('98765432109876543210987654321021', etag_act)
   end
 
   def test_get_batch_from_list
@@ -706,11 +665,11 @@ class TestBatchRestoreFiles < Minitest::Test
     list = [id1, id2, id3]
     ret_val1 = [{ 'id' => id1, 'cfs_directory_id' => dir1, 'name' => name1, 'size' => size1, 'md5_sum' => checksum1 }]
     sql = 'SELECT * FROM cfs_files WHERE id=$1'
-    @mock_db.expect(:exec_params, ret_val1, [sql, [{ value: id1.to_s }]])
+    @mock_db.expects(:exec_params).with(sql, [{ value: id1.to_s }]).returns(ret_val1)
     ret_val2 = [{ 'id' => id2, 'cfs_directory_id' => dir2, 'name' => name2, 'size' => size2, 'md5_sum' => checksum2 }]
-    @mock_db.expect(:exec_params, ret_val2, [sql, [{ value: id2.to_s }]])
+    @mock_db.expects(:exec_params).with(sql, [{ value: id2.to_s }]).returns(ret_val2)
     ret_val3 = [{ 'id' => id3, 'cfs_directory_id' => dir3, 'name' => name3, 'size' => size3, 'md5_sum' => checksum3 }]
-    @mock_db.expect(:exec_params, ret_val3, [sql, [{ value: id3.to_s }]])
+    @mock_db.expects(:exec_params).with(sql, [{ value: id3.to_s }]).returns(ret_val3)
     medusa_item1 = MedusaFile.new(name1, id1, dir1, checksum1)
     medusa_item2 = MedusaFile.new(name2, id2, dir2, checksum2)
     medusa_item3 = MedusaFile.new(name3, id3, dir3, checksum3)
@@ -719,7 +678,6 @@ class TestBatchRestoreFiles < Minitest::Test
     size_exp = size1 + size2 + size3
 
     file_dirs_act, medusa_files_act, size_act = @batch_restore_files.get_batch_from_list(list)
-    assert_mock(@mock_db)
     assert_equal(file_dirs_exp, file_dirs_act)
     assert_equal(medusa_files_exp, medusa_files_act)
     assert_equal(size_exp, size_act)
@@ -738,17 +696,17 @@ class TestBatchRestoreFiles < Minitest::Test
       Settings.aws.dynamodb.restoration_status => Settings.aws.dynamodb.requested,
       Settings.aws.dynamodb.last_updated => Time.new(1).getutc.iso8601(3)
     }
-    @mock_dynamodb.expect(:put_item, [], [Settings.aws.dynamodb.fixity_table_name, test_item])
-    Time.stub(:now, Time.new(1)) do
-      @batch_restore_files.restore_expired_item(batch_item)
-      assert_mock(@mock_dynamodb)
-      manifest_table = CSV.new(File.read(manifest))
-      manifest_table.each do |row|
-        bucket, key = row
-        assert_equal(bucket, Settings.aws.s3.backup_bucket)
-        assert_equal(item_key, key)
-      end
+    @mock_dynamodb.expects(:put_item).with(Settings.aws.dynamodb.fixity_table_name, test_item)
+    Time.stubs(:now).returns(Time.new(1))
+
+    @batch_restore_files.restore_expired_item(batch_item)
+    manifest_table = CSV.new(File.read(manifest))
+    manifest_table.each do |row|
+      bucket, key = row
+      assert_equal(bucket, Settings.aws.s3.backup_bucket)
+      assert_equal(item_key, key)
     end
+
     File.delete(manifest)
   end
 
@@ -757,7 +715,7 @@ class TestBatchRestoreFiles < Minitest::Test
     key = '123/test.tst'
     checksum = '12345678901234567890123456789012'
     batch_item = BatchItem.new(key, id, checksum)
-    @mock_s3.expect(:restore_object, [], [@mock_dynamodb, Settings.aws.s3.backup_bucket, key, id])
+    @mock_s3.expects(:restore_object).with(@mock_dynamodb, Settings.aws.s3.backup_bucket, key, id)
     test_item = {
       Settings.aws.dynamodb.s3_key => batch_item.s3_key,
       Settings.aws.dynamodb.file_id => batch_item.file_id,
@@ -765,12 +723,10 @@ class TestBatchRestoreFiles < Minitest::Test
       Settings.aws.dynamodb.restoration_status => Settings.aws.dynamodb.requested,
       Settings.aws.dynamodb.last_updated => Time.new(1).getutc.iso8601(3)
     }
-    @mock_dynamodb.expect(:put_item, [], [Settings.aws.dynamodb.fixity_table_name, test_item])
-    Time.stub(:now, Time.new(1)) do
-      @batch_restore_files.restore_item(batch_item)
-      assert_mock(@mock_s3)
-      assert_mock(@mock_dynamodb)
-    end
+    @mock_dynamodb.expects(:put_item).with(Settings.aws.dynamodb.fixity_table_name, test_item)
+    Time.stubs(:now).returns(Time.new(1))
+
+    @batch_restore_files.restore_item(batch_item)
   end
 
   def test_restore_item_special_characters
@@ -779,7 +735,7 @@ class TestBatchRestoreFiles < Minitest::Test
     key = '123/$test.tst'
     checksum = '12345678901234567890123456789012'
     batch_item = BatchItem.new(key_unesc, id, checksum)
-    @mock_s3.expect(:restore_object, [], [@mock_dynamodb, Settings.aws.s3.backup_bucket, key, id])
+    @mock_s3.expects(:restore_object).with(@mock_dynamodb, Settings.aws.s3.backup_bucket, key, id)
     test_item = {
       Settings.aws.dynamodb.s3_key => batch_item.s3_key,
       Settings.aws.dynamodb.file_id => batch_item.file_id,
@@ -787,12 +743,10 @@ class TestBatchRestoreFiles < Minitest::Test
       Settings.aws.dynamodb.restoration_status => Settings.aws.dynamodb.requested,
       Settings.aws.dynamodb.last_updated => Time.new(1).getutc.iso8601(3)
     }
-    @mock_dynamodb.expect(:put_item, [], [Settings.aws.dynamodb.fixity_table_name, test_item])
-    Time.stub(:now, Time.new(1)) do
-      @batch_restore_files.restore_item(batch_item)
-      assert_mock(@mock_s3)
-      assert_mock(@mock_dynamodb)
-    end
+    @mock_dynamodb.expects(:put_item).with(Settings.aws.dynamodb.fixity_table_name, test_item)
+    Time.stubs(:now).returns(Time.new(1))
+
+    @batch_restore_files.restore_item(batch_item)
   end
 
   def test_send_batch_job
@@ -800,19 +754,17 @@ class TestBatchRestoreFiles < Minitest::Test
     etag = '98765432109876543210987654321021'
     job_id = 'job-123456789'
     token = 2
-    @batch_restore_files.stub(:get_request_token, token) do
-      mock_resp = Minitest::Mock.new
-      mock_resp.expect(:job_id, job_id)
-      @mock_s3_control.expect(:create_job, mock_resp, [manifest, token + 1, etag])
-      @mock_dynamodb.expect(:put_item, [], [Settings.aws.dynamodb.batch_job_ids_table_name,
-                                            { Settings.aws.dynamodb.job_id => job_id }])
-      @mock_dynamodb.expect(:put_item, [], [Settings.aws.dynamodb.medusa_db_id_table_name,
-                                            { Settings.aws.dynamodb.id_type => Settings.aws.dynamodb.current_request_token,
-                                              Settings.aws.dynamodb.file_id => (token + 1).to_s }])
-      @batch_restore_files.send_batch_job(manifest, etag)
-      assert_mock(@mock_s3_control)
-      assert_mock(@mock_dynamodb)
-    end
+    @batch_restore_files.stubs(:get_request_token).returns(token)
+
+    mock_resp = mock()
+    mock_resp.expects(:job_id).returns(job_id)
+    @mock_s3_control.expects(:create_job).with(manifest, token + 1, etag).returns( mock_resp )
+    @mock_dynamodb.expects(:put_item).with(Settings.aws.dynamodb.batch_job_ids_table_name,
+                                          { Settings.aws.dynamodb.job_id => job_id })
+    @mock_dynamodb.expects(:put_item).with(Settings.aws.dynamodb.medusa_db_id_table_name,
+                                          { Settings.aws.dynamodb.id_type => Settings.aws.dynamodb.current_request_token,
+                                            Settings.aws.dynamodb.file_id => (token + 1).to_s })
+    @batch_restore_files.send_batch_job(manifest, etag)
   end
 
   def test_get_request_token
@@ -821,14 +773,12 @@ class TestBatchRestoreFiles < Minitest::Test
     expr_attr_values = { ':request_token' => Settings.aws.dynamodb.current_request_token }
     key_cond_expr = "#{Settings.aws.dynamodb.id_type} = :request_token"
     request_toke_exp = 123
-    query_resp = Minitest::Mock.new
-    query_resp.expect(:items, [{ Settings.aws.dynamodb.file_id => request_toke_exp.to_s }])
-    query_resp.expect(:nil?, false)
-    query_resp.expect(:items, [{ Settings.aws.dynamodb.file_id => request_toke_exp.to_s }])
-    args_validation = [table_name, limit, expr_attr_values, key_cond_expr]
-    @mock_dynamodb.expect(:query, query_resp, args_validation)
+    query_resp = mock()
+    query_resp.expects(:items).returns([{ Settings.aws.dynamodb.file_id => request_toke_exp.to_s }])
+    query_resp.expects(:nil?).returns(false)
+    query_resp.expects(:items).returns([{ Settings.aws.dynamodb.file_id => request_toke_exp.to_s }])
+    @mock_dynamodb.expects(:query).with(table_name, limit, expr_attr_values, key_cond_expr).returns(query_resp)
     request_token_act = @batch_restore_files.get_request_token
-    assert_mock(@mock_dynamodb)
     assert_equal(request_toke_exp, request_token_act)
   end
 
@@ -838,18 +788,14 @@ class TestBatchRestoreFiles < Minitest::Test
       Settings.aws.dynamodb.id_type => Settings.aws.dynamodb.current_request_token,
       Settings.aws.dynamodb.file_id => token.to_s
     }
-    args_verification = [Settings.aws.dynamodb.medusa_db_id_table_name, item]
-    @mock_dynamodb.expect(:put_item, [], args_verification)
+    @mock_dynamodb.expects(:put_item).with(Settings.aws.dynamodb.medusa_db_id_table_name, item)
     @batch_restore_files.put_request_token(token)
-    assert_mock(@mock_dynamodb)
   end
 
   def test_put_job_id
     job_id = 'job-123456789'
     item = { Settings.aws.dynamodb.job_id => job_id }
-    args_verification = [Settings.aws.dynamodb.batch_job_ids_table_name, item]
-    @mock_dynamodb.expect(:put_item, [], args_verification)
+    @mock_dynamodb.expects(:put_item).with(Settings.aws.dynamodb.batch_job_ids_table_name, item)
     @batch_restore_files.put_job_id(job_id)
-    assert_mock(@mock_dynamodb)
   end
 end

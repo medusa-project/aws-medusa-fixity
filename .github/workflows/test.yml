@@ -1,8 +1,7 @@
 on:
   push:
     branches:
-    - demo
-    - prod
+    - *
 
 jobs:
   build:

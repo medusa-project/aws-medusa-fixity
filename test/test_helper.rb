@@ -7,6 +7,7 @@ require 'config'
 require 'csv'
 require 'json'
 require 'minitest/autorun'
+require 'mocha/minitest'
 
 require_relative '../lib/fixity'
 require_relative '../lib/fixity/dynamodb'
